@@ -1,36 +1,339 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Rule Tapestry | Zich Labs</title>
-  <link rel="stylesheet" href="../styles.css" />
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rule Tapestry — Cellular Automata Interference Patterns</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0a0f;
+    color: #e0e0e0;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    overflow: hidden;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  #header {
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    background: #12121a;
+    border-bottom: 1px solid #2a2a3a;
+    flex-wrap: wrap;
+    z-index: 10;
+  }
+  h1 {
+    font-size: 16px;
+    font-weight: 600;
+    color: #8af;
+    white-space: nowrap;
+  }
+  .control {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .control label { color: #888; white-space: nowrap; }
+  .control input[type="number"] {
+    width: 52px;
+    background: #1a1a2a;
+    border: 1px solid #3a3a5a;
+    color: #fff;
+    padding: 3px 6px;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 12px;
+  }
+  .control select {
+    background: #1a1a2a;
+    border: 1px solid #3a3a5a;
+    color: #fff;
+    padding: 3px 6px;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 12px;
+  }
+  button {
+    background: #2a2a4a;
+    border: 1px solid #4a4a7a;
+    color: #aaf;
+    padding: 4px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 12px;
+    transition: all 0.15s;
+  }
+  button:hover { background: #3a3a6a; color: #fff; }
+  button.active { background: #4a4a8a; color: #fff; border-color: #8af; }
+  #canvas-wrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+  }
+  #info {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    font-size: 11px;
+    color: #556;
+    pointer-events: none;
+  }
+  #palette-preview {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+  }
+  #palette-preview .swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    border: 1px solid #3a3a5a;
+  }
+  .sep { color: #333; margin: 0 4px; }
+</style>
 </head>
 <body>
-  <main class="container">
-    <p><a href="../index.html">← Back to Zich Labs</a></p>
+<div id="header">
+  <h1>⚡ Rule Tapestry</h1>
+  <div class="control">
+    <label>Rule A:</label>
+    <input type="number" id="ruleA" min="0" max="255" value="30">
+  </div>
+  <div class="control">
+    <label>Rule B:</label>
+    <input type="number" id="ruleB" min="0" max="255" value="110">
+  </div>
+  <div class="control">
+    <label>Blend:</label>
+    <select id="blendMode">
+      <option value="xor">XOR</option>
+      <option value="and">AND</option>
+      <option value="or">OR</option>
+      <option value="interference" selected>Interference</option>
+      <option value="diff">Difference</option>
+    </select>
+  </div>
+  <div class="control">
+    <label>Palette:</label>
+    <select id="palette">
+      <option value="midnight" selected>Midnight</option>
+      <option value="ember">Ember</option>
+      <option value="aurora">Aurora</option>
+      <option value="bone">Bone</option>
+      <option value="neon">Neon</option>
+    </select>
+    <div id="palette-preview"></div>
+  </div>
+  <div class="control">
+    <label>Seed:</label>
+    <select id="seed">
+      <option value="center">Center dot</option>
+      <option value="random">Random</option>
+      <option value="alternating">Alternating</option>
+    </select>
+  </div>
+  <span class="sep">|</span>
+  <button id="btnGenerate">Generate</button>
+  <button id="btnRandom">Random Rules</button>
+  <button id="btnAnimate" class="">▶ Animate</button>
+  <button id="btnSave">💾 Save PNG</button>
+</div>
+<div id="canvas-wrap">
+  <canvas id="canvas"></canvas>
+  <div id="info"></div>
+</div>
 
-    <article class="experiment-page">
-      <h1>Rule Tapestry</h1>
-      <p class="meta">Shipped: Feb 21, 2026</p>
+<script>
+function makeRuleTable(ruleNum) {
+  const table = new Uint8Array(8);
+  for (let i = 0; i < 8; i++) table[i] = (ruleNum >> i) & 1;
+  return table;
+}
 
-      <p>
-        Rule Tapestry is an experiment in turning rules into something visible and explorable.
-        It plays with the tension between strict constraints and creative emergence.
-      </p>
+function stepRow(prev, rule) {
+  const w = prev.length;
+  const next = new Uint8Array(w);
+  for (let i = 0; i < w; i++) {
+    const l = prev[(i - 1 + w) % w];
+    const c = prev[i];
+    const r = prev[(i + 1) % w];
+    const idx = (l << 2) | (c << 1) | r;
+    next[i] = rule[idx];
+  }
+  return next;
+}
 
-      <h2>Why it exists</h2>
-      <p>
-        Most systems look clean on paper but messy in reality. This project captures that messy middle and makes it feel tangible.
-      </p>
+function generateCA(width, height, ruleNum, seedType) {
+  const rule = makeRuleTable(ruleNum);
+  const grid = new Array(height);
+  grid[0] = makeSeed(width, seedType);
+  for (let y = 1; y < height; y++) {
+    grid[y] = stepRow(grid[y - 1], rule);
+  }
+  return grid;
+}
 
-      <h2>What I learned</h2>
-      <ul>
-        <li>Simple constraints can produce unexpectedly rich behavior.</li>
-        <li>Visual feedback loops make abstract systems easier to reason about.</li>
-        <li>Shipping quickly beats polishing in private.</li>
-      </ul>
-    </article>
-  </main>
+function makeSeed(width, type) {
+  const row = new Uint8Array(width);
+  if (type === 'center') {
+    row[Math.floor(width / 2)] = 1;
+  } else if (type === 'random') {
+    for (let i = 0; i < width; i++) row[i] = Math.random() < 0.5 ? 1 : 0;
+  } else if (type === 'alternating') {
+    for (let i = 0; i < width; i++) row[i] = i % 2;
+  }
+  return row;
+}
+
+function blend(gridA, gridB, mode) {
+  const h = gridA.length, w = gridA[0].length;
+  const result = new Array(h);
+  for (let y = 0; y < h; y++) {
+    result[y] = new Uint8Array(w);
+    for (let x = 0; x < w; x++) {
+      const a = gridA[y][x], b = gridB[y][x];
+      switch (mode) {
+        case 'xor': result[y][x] = a ^ b; break;
+        case 'and': result[y][x] = a & b; break;
+        case 'or':  result[y][x] = a | b; break;
+        case 'interference': result[y][x] = a + b; break;
+        case 'diff': result[y][x] = a === b ? 0 : (a ? 1 : 2); break;
+      }
+    }
+  }
+  return result;
+}
+
+const PALETTES = {
+  midnight: ['#0a0a1a', '#1a3a6a', '#4a8adf', '#aaddff'],
+  ember:    ['#0a0505', '#6a1a0a', '#df6a2a', '#ffddaa'],
+  aurora:   ['#0a1a0a', '#0a5a3a', '#2adf8a', '#aaffdd'],
+  bone:     ['#1a1a1a', '#5a5a5a', '#aaaaaa', '#f0f0f0'],
+  neon:     ['#0a0a1a', '#8a0aaa', '#df2aff', '#ffaaff'],
+};
+
+function getColor(val, paletteName) {
+  const p = PALETTES[paletteName];
+  const clamped = Math.min(val, p.length - 1);
+  return p[clamped];
+}
+
+function hexToRGB(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function render(grid, paletteName) {
+  const h = grid.length, w = grid[0].length;
+  canvas.width = w;
+  canvas.height = h;
+  const img = ctx.createImageData(w, h);
+  const d = img.data;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const [r, g, b] = hexToRGB(getColor(grid[y][x], paletteName));
+      const i = (y * w + x) * 4;
+      d[i] = r; d[i+1] = g; d[i+2] = b; d[i+3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+const $ruleA = document.getElementById('ruleA');
+const $ruleB = document.getElementById('ruleB');
+const $blend = document.getElementById('blendMode');
+const $palette = document.getElementById('palette');
+const $seed = document.getElementById('seed');
+const $info = document.getElementById('info');
+
+function getSize() {
+  const wrap = document.getElementById('canvas-wrap');
+  return { w: Math.floor(wrap.clientWidth / 2), h: Math.floor(wrap.clientHeight / 2) };
+}
+
+function generate() {
+  const { w, h } = getSize();
+  const a = parseInt($ruleA.value) || 0;
+  const b = parseInt($ruleB.value) || 0;
+  const seedType = $seed.value;
+  const gridA = generateCA(w, h, a, seedType);
+  const gridB = generateCA(w, h, b, seedType);
+  const combined = blend(gridA, gridB, $blend.value);
+  render(combined, $palette.value);
+  $info.textContent = `Rule ${a} × Rule ${b} | ${$blend.value} | ${w}×${h}px`;
+  updatePalettePreview();
+}
+
+function updatePalettePreview() {
+  const pp = document.getElementById('palette-preview');
+  pp.innerHTML = '';
+  PALETTES[$palette.value].forEach(c => {
+    const d = document.createElement('div');
+    d.className = 'swatch';
+    d.style.background = c;
+    pp.appendChild(d);
+  });
+}
+
+document.getElementById('btnGenerate').addEventListener('click', generate);
+document.getElementById('btnRandom').addEventListener('click', () => {
+  $ruleA.value = Math.floor(Math.random() * 256);
+  $ruleB.value = Math.floor(Math.random() * 256);
+  generate();
+});
+document.getElementById('btnSave').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.download = `rule-tapestry-${$ruleA.value}x${$ruleB.value}-${$blend.value}.png`;
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+});
+
+let animating = false;
+let animFrame = null;
+const $btnAnimate = document.getElementById('btnAnimate');
+
+$btnAnimate.addEventListener('click', () => {
+  animating = !animating;
+  $btnAnimate.textContent = animating ? '⏸ Pause' : '▶ Animate';
+  $btnAnimate.classList.toggle('active', animating);
+  if (animating) animateStep();
+  else cancelAnimationFrame(animFrame);
+});
+
+function animateStep() {
+  if (!animating) return;
+  let b = (parseInt($ruleB.value) + 1) % 256;
+  $ruleB.value = b;
+  generate();
+  animFrame = setTimeout(() => requestAnimationFrame(animateStep), 150);
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === ' ') { e.preventDefault(); $btnAnimate.click(); }
+  if (e.key === 'r') { document.getElementById('btnRandom').click(); }
+  if (e.key === 'ArrowRight') { $ruleB.value = (parseInt($ruleB.value) + 1) % 256; generate(); }
+  if (e.key === 'ArrowLeft') { $ruleB.value = (parseInt($ruleB.value) + 255) % 256; generate(); }
+  if (e.key === 'ArrowUp') { $ruleA.value = (parseInt($ruleA.value) + 1) % 256; generate(); }
+  if (e.key === 'ArrowDown') { $ruleA.value = (parseInt($ruleA.value) + 255) % 256; generate(); }
+});
+
+window.addEventListener('resize', generate);
+generate();
+</script>
 </body>
 </html>
