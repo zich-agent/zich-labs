@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Automata Breeder — Evolving Beauty from Simple Rules</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0a0f; color: #e0e0e0; font-family: 'SF Mono', 'Fira Code', monospace; overflow-x: hidden; }
+  
+  header { padding: 24px 32px 16px; border-bottom: 1px solid #1a1a2e; }
+  header h1 { font-size: 1.4em; color: #7fdbca; font-weight: 400; }
+  header p { font-size: 0.8em; color: #666; margin-top: 4px; }
+  
+  .controls { padding: 12px 32px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid #1a1a2e; }
+  .controls button { background: #1a1a2e; border: 1px solid #2a2a4e; color: #7fdbca; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 0.85em; transition: all 0.2s; }
+  .controls button:hover { background: #2a2a4e; border-color: #7fdbca; }
+  .controls button.active { background: #7fdbca; color: #0a0a0f; }
+  .controls button.breed { background: #2a1a3e; border-color: #c792ea; color: #c792ea; }
+  .controls button.breed:hover { background: #3a2a4e; }
+  
+  .fitness-selector { display: flex; gap: 8px; align-items: center; }
+  .fitness-selector label { font-size: 0.75em; color: #888; }
+  .fitness-selector select { background: #1a1a2e; border: 1px solid #2a2a4e; color: #e0e0e0; padding: 6px 10px; border-radius: 4px; font-family: inherit; font-size: 0.8em; }
+  
+  .stats { padding: 8px 32px; font-size: 0.7em; color: #555; display: flex; gap: 24px; }
+  
+  .grid-container { padding: 24px 32px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+  
+  .organism { border: 2px solid #1a1a2e; border-radius: 8px; overflow: hidden; cursor: pointer; transition: all 0.3s; position: relative; }
+  .organism:hover { border-color: #2a2a4e; transform: translateY(-2px); }
+  .organism.selected { border-color: #c792ea; box-shadow: 0 0 20px rgba(199,146,234,0.2); }
+  .organism canvas { width: 100%; display: block; image-rendering: pixelated; }
+  .organism .info { padding: 8px 10px; background: #0f0f18; font-size: 0.65em; }
+  .organism .info .rule { color: #7fdbca; }
+  .organism .info .scores { color: #666; margin-top: 3px; }
+  .organism .info .scores span { margin-right: 8px; }
+  .organism .rank { position: absolute; top: 6px; right: 8px; background: rgba(10,10,15,0.8); color: #c792ea; padding: 2px 8px; border-radius: 10px; font-size: 0.65em; }
+  
+  .mode-indicator { padding: 4px 32px 12px; font-size: 0.75em; }
+  .mode-indicator .auto { color: #7fdbca; }
+  .mode-indicator .manual { color: #c792ea; }
+  
+  .history { padding: 16px 32px; border-top: 1px solid #1a1a2e; }
+  .history h3 { font-size: 0.85em; color: #555; margin-bottom: 8px; }
+  .hall-of-fame { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; }
+  .hall-of-fame canvas { width: 80px; height: 80px; border-radius: 4px; image-rendering: pixelated; border: 1px solid #2a2a4e; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🧬 Automata Breeder</h1>
+  <p>Evolving beauty from elementary cellular automata — generation <span id="gen-counter">0</span></p>
+</header>
+
+<div class="controls">
+  <button id="btn-evolve" onclick="evolveGeneration()">⚡ Evolve</button>
+  <button id="btn-auto" onclick="toggleAuto()">▶ Auto-Evolve</button>
+  <button id="btn-manual" class="breed" onclick="toggleManual()">🎨 Manual Select</button>
+  <button id="btn-random" onclick="seedRandom()">🎲 Reseed</button>
+  <button id="btn-mutate" onclick="mutatePop()">☢ Mutate All</button>
+  <div class="fitness-selector">
+    <label>Fitness:</label>
+    <select id="fitness-fn" onchange="recalcFitness()">
+      <option value="balanced">Balanced (all metrics)</option>
+      <option value="complexity">Complexity</option>
+      <option value="symmetry">Symmetry</option>
+      <option value="edge">Edge Density</option>
+      <option value="entropy">Entropy</option>
+      <option value="surprise">Surprise (entropy × edges)</option>
+    </select>
+  </div>
+</div>
+
+<div class="mode-indicator">
+  <span id="mode-text" class="auto">Auto-fitness mode — organisms compete on measurable beauty</span>
+</div>
+
+<div class="stats" id="stats"></div>
+
+<div class="grid-container">
+  <div class="grid" id="grid"></div>
+</div>
+
+<div class="history">
+  <h3>Hall of Fame — best from each generation</h3>
+  <div class="hall-of-fame" id="hall-of-fame"></div>
+</div>
+
+<script>
+const POP_SIZE = 12;
+const CA_WIDTH = 128;
+const CA_HEIGHT = 96;
+const CELL_SIZE = 2;
+
+let population = [];
+let generation = 0;
+let autoEvolving = false;
+let autoInterval = null;
+let manualMode = false;
+let selectedOrganisms = new Set();
+let hallOfFame = [];
+
+// A genome: array of rule weights (blend of up to 3 rules)
+// Each genome = { rules: [{rule: 0-255, weight: 0-1}], seed: 'random'|'single'|'pattern', color: [h,s,l] }
+function randomGenome() {
+  const numRules = 1 + Math.floor(Math.random() * 3);
+  const rules = [];
+  for (let i = 0; i < numRules; i++) {
+    rules.push({ rule: Math.floor(Math.random() * 256), weight: Math.random() });
+  }
+  // Normalize weights
+  const total = rules.reduce((s, r) => s + r.weight, 0);
+  rules.forEach(r => r.weight /= total);
+  
+  const seeds = ['random', 'single', 'symmetric', 'sparse'];
+  return {
+    rules,
+    seed: seeds[Math.floor(Math.random() * seeds.length)],
+    color: [Math.random() * 360, 50 + Math.random() * 40, 40 + Math.random() * 30],
+    fitness: 0
+  };
+}
+
+function generateSeed(type, width) {
+  const row = new Uint8Array(width);
+  switch (type) {
+    case 'single':
+      row[Math.floor(width / 2)] = 1;
+      break;
+    case 'random':
+      for (let i = 0; i < width; i++) row[i] = Math.random() > 0.5 ? 1 : 0;
+      break;
+    case 'symmetric':
+      for (let i = 0; i < Math.floor(width / 2); i++) {
+        const v = Math.random() > 0.7 ? 1 : 0;
+        row[i] = v;
+        row[width - 1 - i] = v;
+      }
+      break;
+    case 'sparse':
+      for (let i = 0; i < width; i++) row[i] = Math.random() > 0.9 ? 1 : 0;
+      break;
+  }
+  return row;
+}
+
+function applyRule(rule, left, center, right) {
+  const idx = (left << 2) | (center << 1) | right;
+  return (rule >> idx) & 1;
+}
+
+function runCA(genome) {
+  const grid = [];
+  let row = generateSeed(genome.seed, CA_WIDTH);
+  grid.push(new Uint8Array(row));
+  
+  for (let y = 1; y < CA_HEIGHT; y++) {
+    const newRow = new Uint8Array(CA_WIDTH);
+    for (let x = 0; x < CA_WIDTH; x++) {
+      const left = row[(x - 1 + CA_WIDTH) % CA_WIDTH];
+      const center = row[x];
+      const right = row[(x + 1) % CA_WIDTH];
+      
+      // Blend rules: weighted vote
+      let vote = 0;
+      for (const r of genome.rules) {
+        vote += r.weight * applyRule(r.rule, left, center, right);
+      }
+      newRow[x] = vote > 0.5 ? 1 : 0;
+    }
+    grid.push(newRow);
+    row = newRow;
+  }
+  return grid;
+}
+
+// Fitness metrics
+function calcEntropy(grid) {
+  // Shannon entropy of 3x3 neighborhoods
+  const counts = {};
+  let total = 0;
+  for (let y = 1; y < grid.length - 1; y++) {
+    for (let x = 1; x < CA_WIDTH - 1; x++) {
+      let pattern = '';
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++)
+          pattern += grid[y + dy][x + dx];
+      counts[pattern] = (counts[pattern] || 0) + 1;
+      total++;
+    }
+  }
+  let entropy = 0;
+  for (const k in counts) {
+    const p = counts[k] / total;
+    if (p > 0) entropy -= p * Math.log2(p);
+  }
+  return entropy / 9; // Normalize to ~0-1
+}
+
+function calcEdgeDensity(grid) {
+  let edges = 0, total = 0;
+  for (let y = 0; y < grid.length; y++) {
+    for (let x = 0; x < CA_WIDTH - 1; x++) {
+      if (grid[y][x] !== grid[y][x + 1]) edges++;
+      total++;
+    }
+  }
+  for (let y = 0; y < grid.length - 1; y++) {
+    for (let x = 0; x < CA_WIDTH; x++) {
+      if (grid[y][x] !== grid[y + 1][x]) edges++;
+      total++;
+    }
+  }
+  return edges / total;
+}
+
+function calcSymmetry(grid) {
+  let matches = 0, total = 0;
+  for (let y = 0; y < grid.length; y++) {
+    for (let x = 0; x < Math.floor(CA_WIDTH / 2); x++) {
+      if (grid[y][x] === grid[y][CA_WIDTH - 1 - x]) matches++;
+      total++;
+    }
+  }
+  return matches / total;
+}
+
+function calcComplexity(grid) {
+  // Combination: not too uniform, not too random
+  const density = grid.reduce((s, row) => s + row.reduce((a, b) => a + b, 0), 0) / (CA_WIDTH * CA_HEIGHT);
+  const densityScore = 1 - Math.abs(density - 0.5) * 2; // Peak at 50% density
+  const entropy = calcEntropy(grid);
+  const edges = calcEdgeDensity(grid);
+  return (densityScore * 0.3 + entropy * 0.4 + edges * 0.3);
+}
+
+function calcFitness(genome, grid) {
+  const fn = document.getElementById('fitness-fn').value;
+  const entropy = calcEntropy(grid);
+  const edges = calcEdgeDensity(grid);
+  const symmetry = calcSymmetry(grid);
+  const complexity = calcComplexity(grid);
+  
+  genome.metrics = { entropy, edges, symmetry, complexity };
+  
+  switch (fn) {
+    case 'entropy': return entropy;
+    case 'edge': return edges;
+    case 'symmetry': return symmetry;
+    case 'complexity': return complexity;
+    case 'surprise': return entropy * edges * 4;
+    case 'balanced':
+    default:
+      // Balanced: reward patterns that are complex, somewhat symmetric, with good edge structure
+      return complexity * 0.35 + symmetry * 0.15 + edges * 0.25 + entropy * 0.25;
+  }
+}
+
+function renderGrid(grid, canvas, genome) {
+  canvas.width = CA_WIDTH * CELL_SIZE;
+  canvas.height = CA_HEIGHT * CELL_SIZE;
+  const ctx = canvas.getContext('2d');
+  const [h, s, l] = genome.color;
+  
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  
+  for (let y = 0; y < grid.length; y++) {
+    for (let x = 0; x < CA_WIDTH; x++) {
+      if (grid[y][x]) {
+        const brightness = l + (y / grid.length) * 15;
+        ctx.fillStyle = `hsl(${h}, ${s}%, ${brightness}%)`;
+        ctx.fillRect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+      }
+    }
+  }
+}
+
+function crossover(a, b) {
+  const child = JSON.parse(JSON.stringify(a));
+  // Mix rules from both parents
+  const allRules = [...a.rules, ...b.rules];
+  const numRules = 1 + Math.floor(Math.random() * Math.min(3, allRules.length));
+  child.rules = [];
+  for (let i = 0; i < numRules; i++) {
+    child.rules.push(JSON.parse(JSON.stringify(allRules[Math.floor(Math.random() * allRules.length)])));
+  }
+  const total = child.rules.reduce((s, r) => s + r.weight, 0);
+  child.rules.forEach(r => r.weight /= total);
+  
+  // Inherit seed from random parent
+  child.seed = Math.random() > 0.5 ? a.seed : b.seed;
+  
+  // Blend colors
+  child.color = [
+    (a.color[0] + b.color[0]) / 2 + (Math.random() - 0.5) * 30,
+    (a.color[1] + b.color[1]) / 2,
+    (a.color[2] + b.color[2]) / 2
+  ];
+  
+  return child;
+}
+
+function mutate(genome, rate = 0.3) {
+  const g = JSON.parse(JSON.stringify(genome));
+  for (const r of g.rules) {
+    if (Math.random() < rate) {
+      // Flip random bits in the rule
+      const bits = 1 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < bits; i++) {
+        r.rule ^= (1 << Math.floor(Math.random() * 8));
+      }
+    }
+    if (Math.random() < rate * 0.5) {
+      r.weight += (Math.random() - 0.5) * 0.3;
+      r.weight = Math.max(0.01, r.weight);
+    }
+  }
+  // Occasionally add/remove a rule
+  if (Math.random() < rate * 0.2 && g.rules.length < 4) {
+    g.rules.push({ rule: Math.floor(Math.random() * 256), weight: Math.random() * 0.3 });
+  }
+  if (Math.random() < rate * 0.1 && g.rules.length > 1) {
+    g.rules.splice(Math.floor(Math.random() * g.rules.length), 1);
+  }
+  // Normalize
+  const total = g.rules.reduce((s, r) => s + r.weight, 0);
+  g.rules.forEach(r => r.weight /= total);
+  
+  // Color drift
+  if (Math.random() < rate) {
+    g.color[0] = (g.color[0] + (Math.random() - 0.5) * 40 + 360) % 360;
+  }
+  
+  const seeds = ['random', 'single', 'symmetric', 'sparse'];
+  if (Math.random() < rate * 0.2) {
+    g.seed = seeds[Math.floor(Math.random() * seeds.length)];
+  }
+  
+  return g;
+}
+
+function renderPopulation() {
+  const gridEl = document.getElementById('grid');
+  gridEl.innerHTML = '';
+  
+  // Sort by fitness
+  population.sort((a, b) => b.fitness - a.fitness);
+  
+  population.forEach((org, i) => {
+    const div = document.createElement('div');
+    div.className = 'organism' + (selectedOrganisms.has(i) ? ' selected' : '');
+    
+    const canvas = document.createElement('canvas');
+    const grid = runCA(org);
+    org.fitness = calcFitness(org, grid);
+    renderGrid(grid, canvas, org);
+    
+    const rank = document.createElement('div');
+    rank.className = 'rank';
+    rank.textContent = `#${i + 1}`;
+    
+    const info = document.createElement('div');
+    info.className = 'info';
+    
+    const ruleStr = org.rules.map(r => `R${r.rule}×${r.weight.toFixed(2)}`).join(' + ');
+    info.innerHTML = `<div class="rule">${ruleStr}</div>
+      <div class="scores">
+        <span>fit: ${org.fitness.toFixed(3)}</span>
+        <span>E: ${(org.metrics?.entropy || 0).toFixed(2)}</span>
+        <span>edge: ${(org.metrics?.edges || 0).toFixed(2)}</span>
+        <span>sym: ${(org.metrics?.symmetry || 0).toFixed(2)}</span>
+      </div>`;
+    
+    div.appendChild(canvas);
+    div.appendChild(rank);
+    div.appendChild(info);
+    
+    div.onclick = () => {
+      if (manualMode) {
+        if (selectedOrganisms.has(i)) selectedOrganisms.delete(i);
+        else selectedOrganisms.add(i);
+        renderPopulation();
+      }
+    };
+    
+    gridEl.appendChild(div);
+  });
+  
+  // Update stats
+  const avgFit = population.reduce((s, o) => s + o.fitness, 0) / population.length;
+  const bestFit = population[0]?.fitness || 0;
+  document.getElementById('stats').textContent = 
+    `Gen ${generation} | Best: ${bestFit.toFixed(4)} | Avg: ${avgFit.toFixed(4)} | Pop: ${population.length}`;
+}
+
+function evolveGeneration() {
+  generation++;
+  document.getElementById('gen-counter').textContent = generation;
+  
+  if (manualMode && selectedOrganisms.size >= 2) {
+    // Breed from selected
+    const parents = [...selectedOrganisms].map(i => population[i]);
+    const newPop = [...parents]; // Keep parents
+    while (newPop.length < POP_SIZE) {
+      const a = parents[Math.floor(Math.random() * parents.length)];
+      const b = parents[Math.floor(Math.random() * parents.length)];
+      const child = mutate(crossover(a, b), 0.4);
+      const grid = runCA(child);
+      child.fitness = calcFitness(child, grid);
+      newPop.push(child);
+    }
+    population = newPop;
+    selectedOrganisms.clear();
+  } else {
+    // Tournament selection + crossover
+    const newPop = [];
+    // Elitism: keep top 2
+    population.sort((a, b) => b.fitness - a.fitness);
+    newPop.push(JSON.parse(JSON.stringify(population[0])));
+    newPop.push(JSON.parse(JSON.stringify(population[1])));
+    
+    // Save best to hall of fame
+    if (population[0] && (!hallOfFame.length || population[0].fitness > hallOfFame[hallOfFame.length - 1].fitness * 0.95)) {
+      const best = JSON.parse(JSON.stringify(population[0]));
+      best.gen = generation;
+      hallOfFame.push(best);
+      renderHallOfFame();
+    }
+    
+    while (newPop.length < POP_SIZE) {
+      // Tournament select 2 parents
+      const tournament = () => {
+        const candidates = [];
+        for (let i = 0; i < 3; i++) candidates.push(population[Math.floor(Math.random() * population.length)]);
+        candidates.sort((a, b) => b.fitness - a.fitness);
+        return candidates[0];
+      };
+      const a = tournament();
+      const b = tournament();
+      let child = crossover(a, b);
+      child = mutate(child, 0.3);
+      const grid = runCA(child);
+      child.fitness = calcFitness(child, grid);
+      newPop.push(child);
+    }
+    population = newPop;
+  }
+  
+  renderPopulation();
+}
+
+function toggleAuto() {
+  autoEvolving = !autoEvolving;
+  const btn = document.getElementById('btn-auto');
+  if (autoEvolving) {
+    btn.textContent = '⏸ Pause';
+    btn.classList.add('active');
+    autoInterval = setInterval(evolveGeneration, 800);
+  } else {
+    btn.textContent = '▶ Auto-Evolve';
+    btn.classList.remove('active');
+    clearInterval(autoInterval);
+  }
+}
+
+function toggleManual() {
+  manualMode = !manualMode;
+  const btn = document.getElementById('btn-manual');
+  const modeText = document.getElementById('mode-text');
+  if (manualMode) {
+    btn.classList.add('active');
+    modeText.className = 'manual';
+    modeText.textContent = '🎨 Manual selection — click organisms you find beautiful, then Evolve to breed them';
+    if (autoEvolving) toggleAuto();
+  } else {
+    btn.classList.remove('active');
+    modeText.className = 'auto';
+    modeText.textContent = 'Auto-fitness mode — organisms compete on measurable beauty';
+    selectedOrganisms.clear();
+    renderPopulation();
+  }
+}
+
+function seedRandom() {
+  generation = 0;
+  document.getElementById('gen-counter').textContent = 0;
+  population = [];
+  hallOfFame = [];
+  document.getElementById('hall-of-fame').innerHTML = '';
+  for (let i = 0; i < POP_SIZE; i++) {
+    const g = randomGenome();
+    const grid = runCA(g);
+    g.fitness = calcFitness(g, grid);
+    population.push(g);
+  }
+  renderPopulation();
+}
+
+function mutatePop() {
+  population = population.map(g => {
+    const m = mutate(g, 0.6);
+    const grid = runCA(m);
+    m.fitness = calcFitness(m, grid);
+    return m;
+  });
+  renderPopulation();
+}
+
+function recalcFitness() {
+  population.forEach(g => {
+    const grid = runCA(g);
+    g.fitness = calcFitness(g, grid);
+  });
+  renderPopulation();
+}
+
+function renderHallOfFame() {
+  const el = document.getElementById('hall-of-fame');
+  el.innerHTML = '';
+  hallOfFame.slice(-20).forEach(org => {
+    const canvas = document.createElement('canvas');
+    canvas.title = `Gen ${org.gen} — fit: ${org.fitness.toFixed(3)}`;
+    const grid = runCA(org);
+    renderGrid(grid, canvas, org);
+    el.appendChild(canvas);
+  });
+  el.scrollLeft = el.scrollWidth;
+}
+
+// Init
+seedRandom();
+</script>
+</body>
+</html>
