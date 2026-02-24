@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Morphogenesis Lab — Gray-Scott Reaction-Diffusion</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #07070f;
+      color: #c8c8e0;
+      font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ── LEFT PANEL ── */
+    #sim-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    #main-canvas {
+      border-radius: 4px;
+      cursor: crosshair;
+      max-width: 100%;
+      max-height: calc(100vh - 160px);
+      image-rendering: pixelated;
+      box-shadow: 0 0 40px rgba(40, 80, 200, 0.15);
+    }
+
+    #phase-map-section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+    }
+
+    #phase-map {
+      cursor: crosshair;
+      border-radius: 3px;
+      border: 1px solid #1a1a30;
+    }
+
+    /* ── RIGHT PANEL ── */
+    #controls {
+      width: 290px;
+      flex-shrink: 0;
+      background: #0e0e1a;
+      border-left: 1px solid #181828;
+      padding: 18px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* scrollbar */
+    #controls::-webkit-scrollbar { width: 4px; }
+    #controls::-webkit-scrollbar-track { background: transparent; }
+    #controls::-webkit-scrollbar-thumb { background: #2a2a44; border-radius: 2px; }
+
+    #title-block h1 {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #8ab0ff;
+    }
+    #title-block .sub {
+      font-size: 10px;
+      color: #3a3a5a;
+      margin-top: 3px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .section {
+      border-top: 1px solid #181828;
+      padding-top: 14px;
+    }
+    .sec-label {
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #3a3a5a;
+      margin-bottom: 11px;
+    }
+
+    /* Sliders */
+    .param-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 9px;
+    }
+    .param-label { font-size: 11px; width: 46px; color: #5a5a80; }
+    input[type=range] {
+      flex: 1;
+      height: 3px;
+      -webkit-appearance: none;
+      background: #1a1a30;
+      border-radius: 2px;
+      outline: none;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 13px; height: 13px;
+      border-radius: 50%;
+      background: #3a60e0;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    input[type=range]::-webkit-slider-thumb:hover { background: #5080ff; }
+    .param-val {
+      font-size: 11px;
+      width: 50px;
+      text-align: right;
+      color: #a0b8ff;
+    }
+
+    /* Biome grid */
+    .biome-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+    .biome-btn {
+      background: #13131f;
+      border: 1px solid #1e1e32;
+      border-radius: 4px;
+      padding: 7px 9px;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .biome-btn:hover { background: #1a1a2e; border-color: #3040a0; }
+    .biome-btn.active { background: #141840; border-color: #3a60e0; }
+    .biome-name { font-size: 12px; font-weight: 600; color: #c0ccff; }
+    .biome-desc { font-size: 9px; color: #3a3a5a; margin-top: 2px; line-height: 1.3; }
+
+    /* Tool buttons */
+    .tool-row { display: flex; gap: 5px; }
+    .tool-btn {
+      flex: 1;
+      padding: 7px 4px;
+      background: #13131f;
+      border: 1px solid #1e1e32;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 10px;
+      color: #5a5a80;
+      transition: all 0.12s;
+      text-align: center;
+      font-family: inherit;
+    }
+    .tool-btn:hover { background: #1a1a2e; color: #c0c8ff; }
+    .tool-btn.active { background: #141840; border-color: #3a60e0; color: #a0b8ff; }
+
+    /* Color swatches */
+    .color-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .swatch {
+      width: 30px; height: 30px;
+      border-radius: 4px;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: border-color 0.12s, transform 0.12s;
+    }
+    .swatch:hover { transform: scale(1.1); }
+    .swatch.active { border-color: #4070ff; }
+
+    /* Stats */
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #383858;
+      margin-bottom: 4px;
+    }
+    .stat-val { color: #6070a0; }
+
+    /* Echo toggle */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 9px;
+    }
+    .toggle-label { font-size: 11px; color: #5a5a80; }
+    input[type=checkbox] {
+      width: 14px; height: 14px;
+      accent-color: #3a60e0;
+      cursor: pointer;
+    }
+
+    /* Equations */
+    .eqn-block {
+      background: #0a0a14;
+      border-radius: 4px;
+      padding: 11px;
+      border-left: 2px solid #1a2060;
+      font-size: 11px;
+      color: #3a4070;
+      line-height: 1.7;
+    }
+    .eqn-block span { color: #5060a0; }
+    .eqn-block em { color: #4858a0; font-style: normal; }
+  </style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════ LEFT ═══════════════════════════════ -->
+<div id="sim-panel">
+  <canvas id="main-canvas" width="512" height="512"></canvas>
+  <div id="phase-map-section">
+    <div class="sec-label" style="color:#252540">Parameter space — click to navigate · F →  k ↑</div>
+    <canvas id="phase-map" width="320" height="70"></canvas>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════ RIGHT ════════════════════════════════ -->
+<div id="controls">
+  <div id="title-block">
+    <h1>Morphogenesis Lab</h1>
+    <div class="sub">Gray-Scott Reaction-Diffusion</div>
+  </div>
+
+  <!-- PARAMETERS -->
+  <div class="section">
+    <div class="sec-label">Parameters</div>
+    <div class="param-row">
+      <span class="param-label">Feed (F)</span>
+      <input type="range" id="sF" min="0.005" max="0.100" step="0.0005" value="0.0367">
+      <span class="param-val" id="vF">0.0367</span>
+    </div>
+    <div class="param-row">
+      <span class="param-label">Kill (k)</span>
+      <input type="range" id="sK" min="0.035" max="0.075" step="0.0005" value="0.0649">
+      <span class="param-val" id="vK">0.0649</span>
+    </div>
+    <div class="param-row">
+      <span class="param-label">Speed</span>
+      <input type="range" id="sSpeed" min="1" max="24" step="1" value="8">
+      <span class="param-val" id="vSpeed">8×</span>
+    </div>
+  </div>
+
+  <!-- BIOMES -->
+  <div class="section">
+    <div class="sec-label">Biomes</div>
+    <div class="biome-grid" id="biome-grid"></div>
+  </div>
+
+  <!-- DRAW TOOLS -->
+  <div class="section">
+    <div class="sec-label">Draw</div>
+    <div class="tool-row">
+      <button class="tool-btn active" id="tool-seed" onclick="setTool('seed')">● Seed</button>
+      <button class="tool-btn" id="tool-erase" onclick="setTool('erase')">✕ Erase</button>
+      <button class="tool-btn" id="tool-noise" onclick="setTool('noise')">≋ Noise</button>
+    </div>
+    <div class="param-row" style="margin-top:9px">
+      <span class="param-label">Brush</span>
+      <input type="range" id="sBrush" min="3" max="50" step="1" value="14">
+      <span class="param-val" id="vBrush">14px</span>
+    </div>
+  </div>
+
+  <!-- COLOR -->
+  <div class="section">
+    <div class="sec-label">Color Scheme</div>
+    <div class="color-row" id="color-row"></div>
+  </div>
+
+  <!-- ECHO MODE -->
+  <div class="section">
+    <div class="sec-label">Temporal Echo</div>
+    <div class="toggle-row">
+      <input type="checkbox" id="chkEcho">
+      <span class="toggle-label">Show history trails</span>
+    </div>
+    <div class="param-row">
+      <span class="param-label">Decay</span>
+      <input type="range" id="sDecay" min="0.005" max="0.15" step="0.005" value="0.04">
+      <span class="param-val" id="vDecay">0.04</span>
+    </div>
+  </div>
+
+  <!-- ACTIONS -->
+  <div class="section">
+    <div class="sec-label">Actions</div>
+    <div class="tool-row">
+      <button class="tool-btn" id="btnPause" onclick="togglePause()">⏸ Pause</button>
+      <button class="tool-btn" onclick="resetSim()">↺ Reset</button>
+      <button class="tool-btn" onclick="saveImg()">⬇ PNG</button>
+    </div>
+  </div>
+
+  <!-- STATS -->
+  <div class="section">
+    <div class="sec-label">Stats</div>
+    <div class="stat-row"><span>FPS</span><span class="stat-val" id="sFPS">—</span></div>
+    <div class="stat-row"><span>Steps</span><span class="stat-val" id="sSteps">0</span></div>
+    <div class="stat-row"><span>Biome</span><span class="stat-val" id="sBiome">Mitosis</span></div>
+    <div class="stat-row"><span>F / k</span><span class="stat-val" id="sFk">—</span></div>
+  </div>
+
+  <!-- EQUATIONS -->
+  <div class="section">
+    <div class="sec-label">The Mathematics</div>
+    <div class="eqn-block">
+      <span>∂u/∂t</span> = Dᵤ∇²u − uv² + F(1−u)<br>
+      <span>∂v/∂t</span> = Dᵥ∇²v + uv² − (F+k)v<br><br>
+      <em>u</em> = activator · <em>v</em> = inhibitor<br>
+      <em>F</em> = feed rate · <em>k</em> = kill rate<br>
+      Dᵤ=0.21 · Dᵥ=0.105 · dt=1.0
+    </div>
+  </div>
+
+</div><!-- #controls -->
+
+<!-- ═══════════════════════════════════════ SCRIPT ════════════════════════════════ -->
+<script>
+'use strict';
+
+// ─────────────────────────────────────────────────────────
+//  BIOME DEFINITIONS  (Pearson 1993 regions + extras)
+// ─────────────────────────────────────────────────────────
+const BIOMES = [
+  { name:'Mitosis',   f:0.0367, k:0.0649, desc:'Spots that divide like cells' },
+  { name:'Coral',     f:0.0545, k:0.0620, desc:'Branching coral growth' },
+  { name:'Worms',     f:0.0630, k:0.0609, desc:'Writhing worm solitons' },
+  { name:'Spots',     f:0.0160, k:0.0520, desc:'Stationary leopard spots' },
+  { name:'Mazes',     f:0.0290, k:0.0571, desc:'Labyrinthine corridors' },
+  { name:'Spirals',   f:0.0220, k:0.0510, desc:'Traveling wave spirals' },
+  { name:'Solitons',  f:0.0395, k:0.0580, desc:'Self-replicating dots' },
+  { name:'Holes',     f:0.0395, k:0.0627, desc:'Dark holes in a sea' },
+  { name:'Neural',    f:0.0100, k:0.0470, desc:'Neurite-like branching' },
+  { name:'Stripes',   f:0.0390, k:0.0560, desc:'Zebra stripe waves' },
+];
+
+// ─────────────────────────────────────────────────────────
+//  COLOR SCHEMES  (gradient triples: dark → mid → bright)
+// ─────────────────────────────────────────────────────────
+const SCHEMES = [
+  { name:'Midnight',  g:['#020812','#1a50c8','#90d8ff'] },
+  { name:'Ember',     g:['#000000','#601000','#ff9000'] },
+  { name:'Alien',     g:['#030010','#006050','#50ff80'] },
+  { name:'Spectral',  g:['#0a000a','#8000c0','#ffee00'] },
+  { name:'Ash',       g:['#080808','#485060','#d8e0ff'] },
+  { name:'Crimson',   g:['#050005','#700050','#ff80d0'] },
+];
+
+// ─────────────────────────────────────────────────────────
+//  GLSL SHADERS
+// ─────────────────────────────────────────────────────────
+const VS = `#version 300 es
+in vec2 aPos;
+out vec2 vUV;
+void main(){
+  vUV = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const SIM_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uState;
+uniform float uF;
+uniform float uK;
+uniform vec2  uMouse;
+uniform float uMR;
+uniform int   uMMode;
+uniform float uNoise;
+in vec2 vUV;
+out vec4 fragColor;
+
+float hash(vec2 p){
+  p = fract(p * vec2(127.1, 311.7) + vec2(uNoise * 0.01));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+void main(){
+  ivec2 sz = textureSize(uState, 0);
+  vec2 t = 1.0 / vec2(sz);
+
+  vec2 c  = texture(uState, vUV).rg;
+  vec2 n  = texture(uState, vUV + vec2(0,t.y)).rg;
+  vec2 s  = texture(uState, vUV - vec2(0,t.y)).rg;
+  vec2 e  = texture(uState, vUV + vec2(t.x,0)).rg;
+  vec2 w  = texture(uState, vUV - vec2(t.x,0)).rg;
+  vec2 ne = texture(uState, vUV + t).rg;
+  vec2 nw = texture(uState, vUV + vec2(-t.x, t.y)).rg;
+  vec2 se = texture(uState, vUV + vec2( t.x,-t.y)).rg;
+  vec2 sw = texture(uState, vUV - t).rg;
+
+  // Isotropic 9-point Laplacian
+  vec2 lap = 0.05*ne + 0.2*n + 0.05*nw
+           + 0.2 *e  - c     + 0.2 *w
+           + 0.05*se + 0.2*s + 0.05*sw;
+
+  float u = c.r, v = c.g;
+  float uvv = u * v * v;
+  const float Du = 0.2097;
+  const float Dv = 0.105;
+
+  float du = Du * lap.r - uvv + uF * (1.0 - u);
+  float dv = Dv * lap.g + uvv - (uF + uK) * v;
+
+  float nu = clamp(u + du, 0.0, 1.0);
+  float nv = clamp(v + dv, 0.0, 1.0);
+
+  // Mouse painting
+  if(uMMode > 0){
+    float dist = length(vUV - uMouse);
+    if(dist < uMR){
+      float str = smoothstep(uMR, 0.0, dist);
+      if(uMMode == 1){ // seed v
+        nv = min(1.0, nv + 0.9 * str);
+        nu = max(0.0, nu - 0.5 * str);
+      } else if(uMMode == 2){ // erase
+        nu = mix(nu, 1.0, str * 0.85);
+        nv = mix(nv, 0.0, str * 0.85);
+      } else { // noise
+        float r = hash(vUV);
+        nu = mix(nu, r,       str * 0.7);
+        nv = mix(nv, 1.0 - r, str * 0.7);
+      }
+    }
+  }
+  fragColor = vec4(nu, nv, 0.0, 1.0);
+}`;
+
+// Echo blend pass: accumulate into an echo buffer
+const ECHO_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uCurrent;
+uniform sampler2D uEcho;
+uniform float uAlpha;
+in vec2 vUV;
+out vec4 fragColor;
+void main(){
+  vec2 cur = texture(uCurrent, vUV).rg;
+  vec2 eco = texture(uEcho,    vUV).rg;
+  // Echo fades toward current state, weighted by alpha
+  vec2 blended = mix(eco, cur, uAlpha);
+  fragColor = vec4(blended, 0.0, 1.0);
+}`;
+
+// Display pass
+const DISP_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uState;
+uniform sampler2D uEcho;
+uniform int uColorScheme;
+uniform float uEchoMix;
+in vec2 vUV;
+out vec4 fragColor;
+
+vec3 midnight(float t){
+  vec3 a=vec3(0.01,0.03,0.09), b=vec3(0.10,0.40,0.90), c=vec3(0.70,0.95,1.00);
+  if(t<0.5) return mix(a,b,t*2.0);
+  return mix(b,c,(t-0.5)*2.0);
+}
+vec3 ember(float t){
+  vec3 a=vec3(0.0,0.0,0.0), b=vec3(0.55,0.04,0.0), c=vec3(1.0,0.45,0.0), d=vec3(1.0,0.95,0.7);
+  if(t<0.33) return mix(a,b,t*3.0);
+  if(t<0.66) return mix(b,c,(t-0.33)*3.0);
+  return mix(c,d,(t-0.66)*3.0);
+}
+vec3 alien(float t){
+  vec3 a=vec3(0.01,0.0,0.04), b=vec3(0.0,0.38,0.42), c=vec3(0.30,1.0,0.38);
+  if(t<0.5) return mix(a,b,t*2.0);
+  return mix(b,c,(t-0.5)*2.0);
+}
+vec3 spectral(float t){
+  float h = t * 0.72;
+  float s = 1.0, v = t * 0.85 + 0.15;
+  float i = floor(h*6.0), f = h*6.0 - i;
+  float p=v*(1.0-s), q=v*(1.0-f*s), x=v*(1.0-(1.0-f)*s);
+  int ii = int(mod(i,6.0));
+  if(ii==0) return vec3(v,x,p);
+  if(ii==1) return vec3(q,v,p);
+  if(ii==2) return vec3(p,v,x);
+  if(ii==3) return vec3(p,q,v);
+  if(ii==4) return vec3(x,p,v);
+  return vec3(v,p,q);
+}
+vec3 ash(float t){
+  return mix(vec3(0.03,0.03,0.03), vec3(0.82,0.87,1.0), t);
+}
+vec3 crimson(float t){
+  vec3 a=vec3(0.02,0.0,0.02), b=vec3(0.55,0.0,0.40), c=vec3(1.0,0.55,0.85);
+  if(t<0.5) return mix(a,b,t*2.0);
+  return mix(b,c,(t-0.5)*2.0);
+}
+
+vec3 applyScheme(float t, int s){
+  if(s==0) return midnight(t);
+  if(s==1) return ember(t);
+  if(s==2) return alien(t);
+  if(s==3) return spectral(t);
+  if(s==4) return ash(t);
+  return crimson(t);
+}
+
+void main(){
+  float v   = texture(uState, vUV).g;
+  float ve  = texture(uEcho,  vUV).g;
+
+  // Echo adds a ghostly secondary layer at slightly higher brightness
+  float disp = mix(v, max(v, ve * 0.75), uEchoMix);
+
+  vec3 col = applyScheme(disp, uColorScheme);
+
+  // Enhance echo regions with subtle hue shift
+  if(uEchoMix > 0.01 && ve > v + 0.05){
+    vec3 echoCol = applyScheme(ve * 0.65, uColorScheme);
+    col = mix(col, echoCol, uEchoMix * 0.4);
+  }
+
+  fragColor = vec4(col, 1.0);
+}`;
+
+// ─────────────────────────────────────────────────────────
+//  STATE
+// ─────────────────────────────────────────────────────────
+const SIM_SIZE = 512;
+let gl, simProg, echoProg, dispProg;
+let tex = [null, null], fbo = [null, null];
+let echoTex = null, echoFbo = null;
+let cur = 0;
+let paused = false, stepCount = 0;
+let params = { f: 0.0367, k: 0.0649 };
+let brushSize = 14, tool = 'seed', scheme = 0;
+let echoEnabled = false, echoDecay = 0.04;
+let mouseDown = false, mousePos = { x: 0, y: 0 };
+let fps = 0, fpsFrames = 0, fpsLast = 0;
+let activeBiome = 0;
+let phaseCtx;
+
+// ─────────────────────────────────────────────────────────
+//  WEBGL INIT
+// ─────────────────────────────────────────────────────────
+function initGL(){
+  const canvas = document.getElementById('main-canvas');
+  gl = canvas.getContext('webgl2');
+  if(!gl){ alert('WebGL2 required.'); return false; }
+  if(!gl.getExtension('EXT_color_buffer_float')){ alert('Float textures not supported.'); return false; }
+
+  simProg  = mkProg(VS, SIM_FS);
+  echoProg = mkProg(VS, ECHO_FS);
+  dispProg = mkProg(VS, DISP_FS);
+
+  const quad = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+
+  for(const prog of [simProg, echoProg, dispProg]){
+    gl.useProgram(prog);
+    const loc = gl.getAttribLocation(prog, 'aPos');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  }
+
+  // Sim textures (ping-pong)
+  for(let i=0; i<2; i++){
+    tex[i] = mkFloatTex(SIM_SIZE, gl.REPEAT);
+    fbo[i] = mkFBO(tex[i]);
+  }
+  // Echo texture (persists history)
+  echoTex = mkFloatTex(SIM_SIZE, gl.CLAMP_TO_EDGE);
+  echoFbo = mkFBO(echoTex);
+
+  return true;
+}
+
+function mkFloatTex(size, wrap){
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, size, size, 0, gl.RG, gl.FLOAT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  return t;
+}
+
+function mkFBO(texture){
+  const f = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+  return f;
+}
+
+function mkProg(vs, fs){
+  const v = mkShader(gl.VERTEX_SHADER, vs);
+  const f = mkShader(gl.FRAGMENT_SHADER, fs);
+  const p = gl.createProgram();
+  gl.attachShader(p, v); gl.attachShader(p, f);
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS))
+    console.error('Link:', gl.getProgramInfoLog(p));
+  return p;
+}
+function mkShader(type, src){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+    console.error('Compile:', gl.getShaderInfoLog(s));
+  return s;
+}
+
+// ─────────────────────────────────────────────────────────
+//  SIMULATION RESET
+// ─────────────────────────────────────────────────────────
+function resetSim(){
+  stepCount = 0;
+  const N = SIM_SIZE, d = new Float32Array(N * N * 2);
+
+  // Fill with u=1, v=0
+  for(let i=0; i < N*N; i++){ d[i*2]=1.0; d[i*2+1]=0.0; }
+
+  // Seed a scattered field of small spots
+  const rng = mulberry32(Date.now());
+  for(let si=0; si<80; si++){
+    const cx = Math.floor(rng() * N);
+    const cy = Math.floor(rng() * N);
+    const r  = 3 + Math.floor(rng() * 5);
+    for(let y=cy-r; y<=cy+r; y++){
+      for(let x=cx-r; x<=cx+r; x++){
+        const xx = (x + N) % N, yy = (y + N) % N;
+        const dist = Math.sqrt((x-cx)**2 + (y-cy)**2);
+        if(dist <= r){
+          const idx = (yy * N + xx) * 2;
+          const str = 1 - dist/r;
+          d[idx]   = 0.5 - str * 0.3;
+          d[idx+1] = str * 0.25;
+        }
+      }
+    }
+  }
+
+  for(let i=0; i<2; i++){
+    gl.bindTexture(gl.TEXTURE_2D, tex[i]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, N, N, 0, gl.RG, gl.FLOAT, d);
+  }
+  // Clear echo
+  const z = new Float32Array(N * N * 2);
+  for(let i=0; i < N*N; i++){ z[i*2]=1.0; z[i*2+1]=0.0; }
+  gl.bindTexture(gl.TEXTURE_2D, echoTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, N, N, 0, gl.RG, gl.FLOAT, z);
+
+  cur = 0;
+}
+
+// Fast seeded PRNG
+function mulberry32(seed){
+  return function(){
+    seed|=0; seed=seed+0x6D2B79F5|0;
+    let t=Math.imul(seed^seed>>>15,1|seed);
+    t=t+Math.imul(t^t>>>7,61|t)^t;
+    return ((t^t>>>14)>>>0)/4294967296;
+  };
+}
+
+// ─────────────────────────────────────────────────────────
+//  SIMULATION STEP
+// ─────────────────────────────────────────────────────────
+function simStep(){
+  const next = 1 - cur;
+
+  gl.useProgram(simProg);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[next]);
+  gl.viewport(0, 0, SIM_SIZE, SIM_SIZE);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex[cur]);
+  gl.uniform1i(gl.getUniformLocation(simProg,'uState'), 0);
+  gl.uniform1f(gl.getUniformLocation(simProg,'uF'), params.f);
+  gl.uniform1f(gl.getUniformLocation(simProg,'uK'), params.k);
+
+  const canvas = document.getElementById('main-canvas');
+  if(mouseDown){
+    const nx = mousePos.x / canvas.width;
+    const ny = 1.0 - mousePos.y / canvas.height;
+    const nr = (brushSize * 0.5) / canvas.width;
+    gl.uniform2f(gl.getUniformLocation(simProg,'uMouse'), nx, ny);
+    gl.uniform1f(gl.getUniformLocation(simProg,'uMR'), nr);
+    gl.uniform1i(gl.getUniformLocation(simProg,'uMMode'),
+      tool==='seed' ? 1 : tool==='erase' ? 2 : 3);
+    gl.uniform1f(gl.getUniformLocation(simProg,'uNoise'), Math.random()*1000);
+  } else {
+    gl.uniform1i(gl.getUniformLocation(simProg,'uMMode'), 0);
+  }
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  cur = next;
+  stepCount++;
+}
+
+// ─────────────────────────────────────────────────────────
+//  ECHO UPDATE
+// ─────────────────────────────────────────────────────────
+function updateEcho(){
+  gl.useProgram(echoProg);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, echoFbo);
+  gl.viewport(0, 0, SIM_SIZE, SIM_SIZE);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex[cur]);
+  gl.uniform1i(gl.getUniformLocation(echoProg,'uCurrent'), 0);
+
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, echoTex);
+  gl.uniform1i(gl.getUniformLocation(echoProg,'uEcho'), 1);
+
+  gl.uniform1f(gl.getUniformLocation(echoProg,'uAlpha'), echoDecay);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+// ─────────────────────────────────────────────────────────
+//  DISPLAY
+// ─────────────────────────────────────────────────────────
+function display(){
+  const canvas = document.getElementById('main-canvas');
+  gl.useProgram(dispProg);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex[cur]);
+  gl.uniform1i(gl.getUniformLocation(dispProg,'uState'), 0);
+
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, echoTex);
+  gl.uniform1i(gl.getUniformLocation(dispProg,'uEcho'), 1);
+
+  gl.uniform1i(gl.getUniformLocation(dispProg,'uColorScheme'), scheme);
+  gl.uniform1f(gl.getUniformLocation(dispProg,'uEchoMix'), echoEnabled ? 1.0 : 0.0);
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+// ─────────────────────────────────────────────────────────
+//  ANIMATION LOOP
+// ─────────────────────────────────────────────────────────
+function animate(time){
+  fpsFrames++;
+  if(time - fpsLast >= 1000){
+    fps = Math.round(fpsFrames * 1000 / (time - fpsLast));
+    document.getElementById('sFPS').textContent = fps;
+    document.getElementById('sSteps').textContent = stepCount.toLocaleString();
+    document.getElementById('sFk').textContent = params.f.toFixed(4)+' / '+params.k.toFixed(4);
+    fpsFrames = 0; fpsLast = time;
+  }
+
+  if(!paused){
+    const speed = parseInt(document.getElementById('sSpeed').value);
+    for(let i=0; i<speed; i++) simStep();
+    if(echoEnabled) updateEcho();
+  }
+  display();
+  requestAnimationFrame(animate);
+}
+
+// ─────────────────────────────────────────────────────────
+//  UI BUILDERS
+// ─────────────────────────────────────────────────────────
+function buildBiomes(){
+  const grid = document.getElementById('biome-grid');
+  BIOMES.forEach((b,i)=>{
+    const btn = document.createElement('button');
+    btn.className = 'biome-btn' + (i===0 ? ' active' : '');
+    btn.id = `biome-${i}`;
+    btn.innerHTML = `<div class="biome-name">${b.name}</div><div class="biome-desc">${b.desc}</div>`;
+    btn.onclick = ()=>selectBiome(i);
+    grid.appendChild(btn);
+  });
+}
+
+function selectBiome(i){
+  activeBiome = i;
+  const b = BIOMES[i];
+  params.f = b.f; params.k = b.k;
+  document.getElementById('sF').value = b.f;
+  document.getElementById('sK').value = b.k;
+  document.getElementById('vF').textContent = b.f.toFixed(4);
+  document.getElementById('vK').textContent = b.k.toFixed(4);
+  document.getElementById('sBiome').textContent = b.name;
+  document.querySelectorAll('.biome-btn').forEach((el,j)=>el.classList.toggle('active',j===i));
+  drawPhaseMap();
+}
+
+function buildColorSwatches(){
+  const row = document.getElementById('color-row');
+  SCHEMES.forEach((s,i)=>{
+    const sw = document.createElement('div');
+    sw.className = 'swatch' + (i===0 ? ' active' : '');
+    sw.id = `swatch-${i}`;
+    sw.title = s.name;
+    sw.style.background = `linear-gradient(135deg, ${s.g[0]}, ${s.g[1]}, ${s.g[2]})`;
+    sw.onclick = ()=>{
+      scheme = i;
+      document.querySelectorAll('.swatch').forEach((el,j)=>el.classList.toggle('active',j===i));
+    };
+    row.appendChild(sw);
+  });
+}
+
+function setupSliders(){
+  document.getElementById('sF').addEventListener('input', e=>{
+    params.f = parseFloat(e.target.value);
+    document.getElementById('vF').textContent = params.f.toFixed(4);
+  });
+  document.getElementById('sK').addEventListener('input', e=>{
+    params.k = parseFloat(e.target.value);
+    document.getElementById('vK').textContent = params.k.toFixed(4);
+  });
+  document.getElementById('sSpeed').addEventListener('input', e=>{
+    document.getElementById('vSpeed').textContent = e.target.value + '×';
+  });
+  document.getElementById('sBrush').addEventListener('input', e=>{
+    brushSize = parseInt(e.target.value);
+    document.getElementById('vBrush').textContent = e.target.value + 'px';
+  });
+  document.getElementById('sDecay').addEventListener('input', e=>{
+    echoDecay = parseFloat(e.target.value);
+    document.getElementById('vDecay').textContent = echoDecay.toFixed(3);
+  });
+  document.getElementById('chkEcho').addEventListener('change', e=>{
+    echoEnabled = e.target.checked;
+  });
+}
+
+function setTool(t){
+  tool = t;
+  ['seed','erase','noise'].forEach(n=>{
+    document.getElementById(`tool-${n}`).classList.toggle('active', n===t);
+  });
+}
+
+function togglePause(){
+  paused = !paused;
+  const btn = document.getElementById('btnPause');
+  btn.textContent = paused ? '▶ Resume' : '⏸ Pause';
+  btn.classList.toggle('active', paused);
+}
+
+function saveImg(){
+  // Render one more frame to make sure canvas is current
+  display();
+  const link = document.createElement('a');
+  link.download = `morphogenesis-F${params.f.toFixed(4)}-k${params.k.toFixed(4)}-${Date.now()}.png`;
+  link.href = document.getElementById('main-canvas').toDataURL();
+  link.click();
+}
+
+// ─────────────────────────────────────────────────────────
+//  PHASE MAP
+// ─────────────────────────────────────────────────────────
+const F_MIN=0.005, F_MAX=0.100, K_MIN=0.035, K_MAX=0.075;
+
+function drawPhaseMap(){
+  const canvas = document.getElementById('phase-map');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  // Background
+  ctx.fillStyle = '#0a0a16';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle gradient zones (approximate known regions)
+  const regions = [
+    { f:0.035, k:0.062, r:25, color:'rgba(20,40,120,0.35)', label:'' },
+    { f:0.022, k:0.052, r:20, color:'rgba(20,80,60,0.30)',  label:'' },
+    { f:0.016, k:0.052, r:18, color:'rgba(50,20,80,0.30)',  label:'' },
+    { f:0.055, k:0.062, r:20, color:'rgba(80,40,10,0.30)',  label:'' },
+    { f:0.063, k:0.061, r:18, color:'rgba(10,60,40,0.35)',  label:'' },
+  ];
+
+  function fx(f){ return (f - F_MIN) / (F_MAX - F_MIN) * W; }
+  function ky(k){ return (1 - (k - K_MIN) / (K_MAX - K_MIN)) * H; }
+
+  regions.forEach(r=>{
+    const x=fx(r.f), y=ky(r.k), rad=r.r;
+    const g = ctx.createRadialGradient(x,y,2,x,y,rad*1.5);
+    g.addColorStop(0, r.color);
+    g.addColorStop(1, 'transparent');
+    ctx.fillStyle = g;
+    ctx.fillRect(x-rad*2, y-rad*2, rad*4, rad*4);
+  });
+
+  // Grid lines
+  ctx.strokeStyle = '#151528';
+  ctx.lineWidth = 0.5;
+  for(let f=0.01; f<0.10; f+=0.02){
+    ctx.beginPath(); ctx.moveTo(fx(f),0); ctx.lineTo(fx(f),H); ctx.stroke();
+  }
+  for(let k=0.04; k<0.075; k+=0.01){
+    ctx.beginPath(); ctx.moveTo(0,ky(k)); ctx.lineTo(W,ky(k)); ctx.stroke();
+  }
+
+  // Biome dots
+  BIOMES.forEach((b,i)=>{
+    const x=fx(b.f), y=ky(b.k);
+    const isActive = i===activeBiome;
+    ctx.beginPath();
+    ctx.arc(x, y, isActive ? 5 : 3.5, 0, Math.PI*2);
+    ctx.fillStyle = isActive ? '#5080ff' : '#282848';
+    ctx.fill();
+    ctx.strokeStyle = isActive ? '#90b0ff' : '#383868';
+    ctx.lineWidth = isActive ? 1.5 : 1;
+    ctx.stroke();
+
+    if(isActive){
+      ctx.fillStyle = '#9ab0ff';
+      ctx.font = '8px monospace';
+      ctx.fillText(b.name, x+7, y+3);
+    }
+  });
+
+  // Current params crosshair
+  const cx = fx(params.f), cy = ky(params.k);
+  ctx.strokeStyle = 'rgba(200,180,255,0.5)';
+  ctx.lineWidth = 0.75;
+  ctx.setLineDash([2,2]);
+  ctx.beginPath(); ctx.moveTo(cx,0); ctx.lineTo(cx,H); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0,cy); ctx.lineTo(W,cy); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Axis labels
+  ctx.fillStyle = '#252545';
+  ctx.font = '8px monospace';
+  ctx.fillText('0.01', fx(0.01)+2, H-2);
+  ctx.fillText('0.05', fx(0.05)+2, H-2);
+  ctx.fillText('0.10', fx(0.10)-14, H-2);
+
+  phaseCtx = ctx;
+}
+
+function setupPhaseMapClick(){
+  const canvas = document.getElementById('phase-map');
+  canvas.addEventListener('click', e=>{
+    const rect = canvas.getBoundingClientRect();
+    const mx = (e.clientX - rect.left) / rect.width  * canvas.width;
+    const my = (e.clientY - rect.top)  / rect.height * canvas.height;
+
+    // Check for biome proximity
+    let best=-1, bestD=Infinity;
+    function fx(f){ return (f-F_MIN)/(F_MAX-F_MIN)*canvas.width; }
+    function ky(k){ return (1-(k-K_MIN)/(K_MAX-K_MIN))*canvas.height; }
+    BIOMES.forEach((b,i)=>{
+      const d = Math.hypot(fx(b.f)-mx, ky(b.k)-my);
+      if(d < bestD){ bestD=d; best=i; }
+    });
+    if(bestD < 18){ selectBiome(best); return; }
+
+    // Navigate to clicked position
+    const f = F_MIN + (mx / canvas.width)  * (F_MAX - F_MIN);
+    const k = K_MIN + (1 - my / canvas.height) * (K_MAX - K_MIN);
+    params.f = Math.max(F_MIN, Math.min(F_MAX, f));
+    params.k = Math.max(K_MIN, Math.min(K_MAX, k));
+    document.getElementById('sF').value = params.f;
+    document.getElementById('sK').value = params.k;
+    document.getElementById('vF').textContent = params.f.toFixed(4);
+    document.getElementById('vK').textContent = params.k.toFixed(4);
+    document.getElementById('sBiome').textContent = '—';
+    document.querySelectorAll('.biome-btn').forEach(el=>el.classList.remove('active'));
+    activeBiome = -1;
+    drawPhaseMap();
+  });
+}
+
+// ─────────────────────────────────────────────────────────
+//  MOUSE INTERACTION ON CANVAS
+// ─────────────────────────────────────────────────────────
+function setupMouse(){
+  const canvas = document.getElementById('main-canvas');
+  function pos(e){
+    const r = canvas.getBoundingClientRect();
+    const sx = canvas.width  / r.width;
+    const sy = canvas.height / r.height;
+    const src = e.touches ? e.touches[0] : e;
+    return { x:(src.clientX-r.left)*sx, y:(src.clientY-r.top)*sy };
+  }
+  canvas.addEventListener('mousedown',  e=>{ mouseDown=true;  mousePos=pos(e); });
+  canvas.addEventListener('mousemove',  e=>{ if(mouseDown) mousePos=pos(e); });
+  canvas.addEventListener('mouseup',    ()=>{ mouseDown=false; });
+  canvas.addEventListener('mouseleave', ()=>{ mouseDown=false; });
+  canvas.addEventListener('touchstart', e=>{ e.preventDefault(); mouseDown=true;  mousePos=pos(e); }, {passive:false});
+  canvas.addEventListener('touchmove',  e=>{ e.preventDefault(); if(mouseDown) mousePos=pos(e); }, {passive:false});
+  canvas.addEventListener('touchend',   ()=>{ mouseDown=false; });
+}
+
+// ─────────────────────────────────────────────────────────
+//  KEYBOARD SHORTCUTS
+// ─────────────────────────────────────────────────────────
+document.addEventListener('keydown', e=>{
+  if(e.key==' '){ e.preventDefault(); togglePause(); }
+  if(e.key==='r') resetSim();
+  if(e.key==='1') setTool('seed');
+  if(e.key==='2') setTool('erase');
+  if(e.key==='3') setTool('noise');
+  if(e.key==='e'){
+    const chk=document.getElementById('chkEcho');
+    chk.checked = !chk.checked;
+    echoEnabled = chk.checked;
+  }
+  // Biome shortcuts 1-9 with Alt
+  if(e.altKey && e.key>='1' && e.key<='9'){
+    selectBiome(parseInt(e.key)-1);
+  }
+});
+
+// ─────────────────────────────────────────────────────────
+//  BOOT
+// ─────────────────────────────────────────────────────────
+window.addEventListener('load', ()=>{
+  if(!initGL()) return;
+  buildBiomes();
+  buildColorSwatches();
+  setupSliders();
+  setupMouse();
+  setupPhaseMapClick();
+  drawPhaseMap();
+  resetSim();
+  fpsLast = performance.now();
+  requestAnimationFrame(animate);
+});
+</script>
+</body>
+</html>
